@@ -4,13 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scva"
-version = "1.0.0"
+version = "1.1.0"
 description = "Scientific Citation Verification Agent — production-grade bibliographic and semantic citation auditing"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "SCVA" }]
-keywords = ["citation", "bibliography", "bibtex", "verification", "scientific"]
+keywords = ["citation", "bibliography", "bibtex", "verification", "scientific", "claude", "claude-code", "agent-skill"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Text Processing :: Markup :: LaTeX",
+]
 
 dependencies = [
     "aiohttp>=3.9",
@@ -26,7 +32,11 @@ dependencies = [
 
 [project.optional-dependencies]
 llm = ["google-generativeai>=0.5", "openai>=1.0"]
-dev  = ["pytest", "pytest-asyncio", "httpx"]
+dev  = ["pytest", "pytest-asyncio"]
+
+[project.urls]
+Homepage = "https://github.com/satwik26-04/scva"
+Issues = "https://github.com/satwik26-04/scva/issues"
 
 [project.scripts]
 scva = "scva.cli:main"
@@ -36,5 +46,4 @@ where = ["."]
 include = ["scva*"]
 
 [tool.setuptools.package-data]
-scva = ["py.typed"]
-"*" = ["templates/*.html"]
+scva = ["templates/*.html"]

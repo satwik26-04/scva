@@ -14,79 +14,60 @@
 
 - **Multi-Source Metadata Consensus:** Cross-verifies references against Crossref, DBLP, OpenAlex, Semantic Scholar, and arXiv.
 - **Multi-Provider AI Oracle:** Supports DeepSeek, Moonshot AI (Kimi), Google Gemini, OpenAI, Anthropic Claude, OpenRouter, NanoGPT, Zhipu GLM, and Local LLMs (Ollama).
-- **IDE Agent Integration:** Works seamlessly with IDE AI assistants (e.g. Antigravity) via zero-config `ai_queries.json` / `ai_responses.json` file protocol.
+- **Agent Integration:** Works with any coding or chat agent that can run shell commands and read/write files (Claude Code, the Claude app, Antigravity, and others) via a zero-config `ai_queries.json` / `ai_responses.json` file protocol (`-m file`), with `scva ingest-response` validating the agent's answers.
+- **Claude Code Oracle:** `-m claude-code` runs headless Claude Code for you (`claude -p`, sandboxed: no tools, no MCP servers, no project files), so a whole audit finishes in one pass with no API key.
+- **Honest Scores:** warns, and marks readiness `NOT ASSESSED`, when no reference could be verified or the oracle failed, instead of showing a clean 100%.
 - **Claim-to-Citation Audit:** Verifies if cited papers genuinely support manuscript assertions (`FULLY_SUPPORTED`, `CONTRADICTS`, etc.).
 - **Automatic BibTeX Repair:** Generates clean, corrected, publication-ready `.bib` files.
 - **Multi-Format Exports:** Produces Markdown reports, interactive HTML dashboards, JSON, CSV, and corrected BibTeX.
 
 ---
 
-## Equipping Antigravity AI Agent with SCVA Skill
+## Equipping Your AI Agent with the SCVA Skill
 
-To give your **Antigravity AI Agent** (or any compatible LLM pair-programming agent) the ability to automatically run SCVA citation audits:
+[`SKILL.md`](SKILL.md) teaches any agent that can run shell commands and read/write files to run SCVA audits and to act as the AI oracle itself (no API key needed) through the `ai_queries.json` / `ai_responses.json` file protocol.
 
 1. **Install SCVA:**
    ```bash
    pip install scva
    ```
 
-2. **Add `SKILL.md` to your Project or Agent Configuration:**
-   Copy the [`SKILL.md`](SKILL.md) file included in this repository to:
-   - **Workspace Level:** `.agents/skills/scva-citation-audit/SKILL.md`
-   - **Global Level:** `~/.gemini/config/skills/scva-citation-audit/SKILL.md`
+2. **Add `SKILL.md` where your agent looks for skills:**
+
+   | Agent | Project scope | Global scope |
+   |---|---|---|
+   | **Claude Code** | `.claude/skills/scva-citation-audit/SKILL.md` | `~/.claude/skills/scva-citation-audit/SKILL.md` |
+   | **Claude app** (claude.ai / desktop) | Upload the skill folder (zipped, with `SKILL.md` inside) in the app's Skills settings; code execution and file creation must be on | n/a |
+   | **Antigravity** | `.agents/skills/scva-citation-audit/SKILL.md` | `~/.gemini/config/skills/scva-citation-audit/SKILL.md` |
+   | **Other agents** | Paste the contents into the agent's instruction file (e.g. `AGENTS.md`) | n/a |
 
 3. **Ask your agent:**
    > *"Audit my paper's bibliography `references.bib` and manuscript `paper.tex`."*
 
-   Your agent will automatically execute SCVA, perform in-IDE semantic claim evaluations via the AI Oracle protocol, and deliver publication-ready corrected `.bib` files and visual dashboards.
+   The agent runs SCVA, answers the claim-support questions via `-m file`, and delivers a corrected `.bib` plus reports. For unattended runs use `-m claude-code` (Claude Code installed) or an API provider such as `-m claude`.
+
+> **Network note:** metadata verification calls Crossref, DBLP, OpenAlex, Semantic Scholar and arXiv. Agents running in a sandbox with restricted network access (this can include the Claude app) will see every field come back `UNVERIFIED`. Claude Code on your own machine does not have this limit.
 
 ---
 
-## 18-Stage Verification Architecture
-
-```
-                  ┌──────────────────────────────────────────────────┐
-                  │              INPUTS (.tex, .bib)                 │
-                  └────────────────────────┬─────────────────────────┘
-                                           │
- ┌─────────────────────────────────────────▼────────────────────────────────────────┐
- │                              18-STAGE PIPELINE                                   │
- ├──────────────────────────────────────────────────────────────────────────────────┤
- │ S01: Parse Inputs & Citation Graph       S10: Primary Source Detection           │
- │ S02: Metadata Verification               S11: Version Checking (arXiv vs Published)│
- │ S03: Multi-Source Validation             S12: Duplicate Detection                │
- │ S04: Paper Retrieval (PDF / Abstract)    S13: Consistency Audit                  │
- │ S05: Semantic Understanding              S14: PDF Deep Evidence Search           │
- │ S06: Claim Extraction                    S15: Confidence Scoring                 │
- │ S07: Claim-to-Citation Verification      S16: Per-Entry Report Generation        │
- │ S08: Citation Completeness               S17: Automatic BibTeX Fixer             │
- │ S09: Over/Under-Citation Density         S18: Scientific Integrity Quality Score │
- └────────────────────────┬────────────────────────────────┬────────────────────────┘
-                          │                                │
-        ┌─────────────────▼─────────────────┐   ┌──────────▼──────────┐
-        │       MULTI-SOURCE APIS           │   │  MULTI-PROVIDER LLM │
-        │ Crossref | DBLP | OpenAlex        │   │ DeepSeek | Moonshot │
-        │ Semantic Scholar | arXiv          │   │ Gemini | OpenAI ... │
-        └───────────────────────────────────┘   └─────────────────────┘
-                                           │
- ┌─────────────────────────────────────────▼────────────────────────────────────────┐
- │                               OUTPUT ARTIFACTS                                   │
- │ report.md (Markdown) | report.html (Dashboard) | report.json | report.csv       │
- │ references_corrected.bib (Auto-fixed BibTeX) | scva.db (SQLite Cache)            │
- └──────────────────────────────────────────────────────────────────────────────────┘
-```
-
----
+## 18-Stage Verification Architecture 
+![18-stage citation verification pipeline](https://github.com/user-attachments/assets/c9a4d1da-c750-424b-ab84-e93f9c3faed5) 
 
 ## Installation
 
 Install SCVA directly from PyPI via `pip`:
 
 ```bash
-pip install scva
+pip install scva          # upgrade later with: pip install -U scva
 ```
 
-Or install from GitHub source:
+Or install the newest unreleased code straight from GitHub:
+
+```bash
+pip install git+https://github.com/satwik26-04/scva.git
+```
+
+Or from a local clone:
 
 ```bash
 git clone https://github.com/satwik26-04/scva.git
@@ -128,6 +109,12 @@ scva config show
 ### 3. Run Standalone Audit with Specific LLM Backend
 
 ```bash
+# See which oracles are ready on this machine
+scva oracles
+
+# Let Claude Code answer the claim-support questions (no API key; needs `claude` on PATH)
+scva audit references.bib manuscript.tex -m claude-code --model haiku
+
 # Run with DeepSeek
 scva audit references.bib manuscript.tex -m deepseek
 
@@ -149,11 +136,13 @@ report = audit(
     bib_path="references.bib",
     tex_path="manuscript.tex",
     output_dir="./scva_output",
-    oracle_mode="antigravity",
+    oracle_mode="file",  # agent file protocol; "antigravity" is an alias
 )
 
 print(f"Publication Readiness Score: {report.integrity.publication_readiness_score * 100:.1f}%")
 print(f"Bibliography Quality Score: {report.integrity.bibliography_quality_score * 100:.1f}%")
+for warning in report.warnings:  # e.g. "UNRELIABLE: no reference was verified ..."
+    print(warning)
 ```
 
 ---
@@ -178,8 +167,8 @@ scva audit references.bib manuscript.tex -m moonshot --model kimi-k1.5
 # OpenAI GPT-4o
 scva audit references.bib manuscript.tex -m openai --model gpt-4o
 
-# Anthropic Claude 3.5 Sonnet
-scva audit references.bib manuscript.tex -m claude --model claude-3-5-sonnet-20241022
+# Anthropic Claude API
+scva audit references.bib manuscript.tex -m claude --model claude-sonnet-5-5
 
 # Local Ollama
 scva audit references.bib manuscript.tex -m ollama --model qwen2.5-coder:32b
@@ -220,12 +209,13 @@ report = audit(
 
 | Provider | Oracle Flag (`-m`) | Base Endpoint / API | Default Model | Custom Model Selection |
 |---|---|---|---|---|
-| **Antigravity (IDE Agent)** | `-m antigravity` | In-IDE `ai_queries.json` / `ai_responses.json` | Automatic (IDE Session) | Automatic |
+| **Agent file protocol** (Claude Code, Claude app, Antigravity, any agent) | `-m file` (alias `-m antigravity`) | `ai_queries.json` / `ai_responses.json` | The agent's own model | Automatic |
+| **Claude Code (headless)** | `-m claude-code` (alias `-m claude-agent`) | `claude -p` on your machine, signed-in account | Claude Code's own default | `--model haiku` / `sonnet` / `opus` or a full model name |
 | **DeepSeek** | `-m deepseek` | `https://api.deepseek.com` | `deepseek-chat` | `--model deepseek-reasoner` |
 | **Moonshot AI (Kimi)** | `-m moonshot` | `https://api.moonshot.ai/v1` | `kimi-latest` | `--model kimi-k1.5` |
 | **Google Gemini API** | `-m gemini` | REST `generativelanguage.googleapis.com` | `gemini-2.0-flash` | `--model gemini-2.0-pro-exp` |
 | **OpenAI API** | `-m openai` | REST `api.openai.com/v1` | `gpt-4o-mini` | `--model gpt-4o` |
-| **Anthropic Claude API** | `-m claude` | REST `api.anthropic.com/v1` | `claude-3-5-haiku-20241022` | `--model claude-3-5-sonnet-20241022` |
+| **Anthropic Claude API** | `-m claude` | REST `api.anthropic.com/v1` | `claude-haiku-5-5` | `--model claude-sonnet-5-5` |
 | **Local LLMs (Ollama)** | `-m ollama` | `http://localhost:11434` | `llama3.2` | `--model qwen2.5-coder:32b` |
 | **OpenRouter** | `-m openrouter` | REST `openrouter.ai/api/v1` | `meta-llama/llama-3.3-70b-instruct` | `--model anthropic/claude-3.5-sonnet` |
 | **NanoGPT** | `-m nanogpt` | REST `nano-gpt.com/api/v1` | `gpt-4o-mini` | `--model gpt-4o` |

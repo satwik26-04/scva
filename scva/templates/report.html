@@ -42,6 +42,7 @@
         .badge-ok { background: rgba(74, 222, 128, 0.2); color: var(--success); }
         .badge-warn { background: rgba(250, 204, 21, 0.2); color: var(--warning); }
         .badge-err { background: rgba(248, 113, 113, 0.2); color: var(--danger); }
+        .warning { background: rgba(250, 204, 21, 0.12); border: 1px solid var(--warning); color: var(--warning); padding: 0.8rem 1rem; border-radius: 8px; margin-bottom: 1rem; }
     </style>
 </head>
 <body>
@@ -50,6 +51,10 @@
             <h1>Scientific Citation Verification Dashboard</h1>
             <div class="subtitle">Manuscript: {{ report.input_tex }} | Run ID: {{ report.run_id }}</div>
         </header>
+
+        {% for w in report.warnings %}
+        <div class="warning">{{ w }}</div>
+        {% endfor %}
 
         <div class="grid">
             <div class="card">

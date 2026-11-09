@@ -4,6 +4,7 @@ Stores keys and provider settings securely in ~/.scva/config.json.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 from pathlib import Path
@@ -15,11 +16,12 @@ CONFIG_FILE = CONFIG_DIR / "config.json"
 
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "default_oracle": "antigravity",
+    "default_oracle": "file",
     "default_models": {
         "gemini": "gemini-2.0-flash",
         "openai": "gpt-4o-mini",
-        "claude": "claude-3-5-haiku-20241022",
+        "claude": "claude-haiku-5-5",
+        "claude-code": "",  # empty = whatever model Claude Code is set to use
         "deepseek": "deepseek-chat",
         "moonshot": "kimi-latest",
         "ollama": "llama3.2",
@@ -48,7 +50,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "deepseek_base_url": "https://api.deepseek.com",
         "moonshot_base_url": "https://api.moonshot.ai/v1",
         "custom_openai_base_url": "https://api.openai.com/v1",
+        "claude_code_path": "",  # empty = `claude` on PATH
     },
+}
+
+# Defaults shipped by older releases. A config file that still holds one of these was never
+# customised by the user, so it is upgraded to the current default on load.
+LEGACY_DEFAULTS: dict[tuple[str, str], str] = {
+    ("default_models", "claude"): "claude-3-5-haiku-20241022",
 }
 
 
@@ -61,18 +70,22 @@ class ConfigManager:
 
     def _load(self) -> dict[str, Any]:
         if not CONFIG_FILE.exists():
-            self._save_file(DEFAULT_CONFIG)
-            return DEFAULT_CONFIG
+            fresh = copy.deepcopy(DEFAULT_CONFIG)
+            self._save_file(fresh)
+            return fresh
         try:
             data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-            merged = DEFAULT_CONFIG.copy()
+            merged = copy.deepcopy(DEFAULT_CONFIG)
             merged.update(data)
             for k in ("default_models", "api_keys", "custom_endpoints"):
                 if k in data:
                     merged[k] = {**DEFAULT_CONFIG[k], **data[k]}
+            for (section, name), old in LEGACY_DEFAULTS.items():
+                if merged[section].get(name) == old:
+                    merged[section][name] = DEFAULT_CONFIG[section][name]
             return merged
         except Exception:
-            return DEFAULT_CONFIG.copy()
+            return copy.deepcopy(DEFAULT_CONFIG)
 
     def _save_file(self, data: dict[str, Any]) -> None:
         CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -92,6 +105,7 @@ class ConfigManager:
     def get_key(self, provider: str) -> str:
         provider = provider.lower()
         env_map = {
+            "nanogpt": "NANOGPT_API_KEY",
             "gemini": "GEMINI_API_KEY",
             "openai": "OPENAI_API_KEY",
             "claude": "ANTHROPIC_API_KEY",
@@ -111,7 +125,7 @@ class ConfigManager:
         self.save()
 
     def get_default_oracle(self) -> str:
-        return self._config.get("default_oracle", "antigravity")
+        return self._config.get("default_oracle", "file")
 
     def set_model(self, provider: str, model: str) -> None:
         self._config["default_models"][provider.lower()] = model.strip()

@@ -31,6 +31,11 @@ def generate_markdown_report(report: FinalReport, output_path: Path) -> Path:
     lines.append(f"- **Duplicate References:** {integ.duplicate_references}")
     lines.append(f"- **Uncited BibTeX Entries:** {integ.unused_references}\n")
 
+    # Trust warnings: why the scores above may not mean what they seem
+    for warning in report.warnings:
+        lines.append("> [!WARNING]")
+        lines.append(f"> {warning}\n")
+
     # Pending AI Queries notice if any
     if report.ai_queries_pending > 0:
         lines.append("> [!IMPORTANT]")

@@ -5,14 +5,16 @@ Features a stunning, color-coded terminal dashboard UI.
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import asyncio
 import json
 from pathlib import Path
 import click
+from . import __version__
 from .config import ConfigManager
 from .pipeline import VerificationPipeline
-from .oracle import FileBasedOracle
+from .oracle import FileBasedOracle, ResponseCheck
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -24,7 +26,10 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-console = Console(force_terminal=True, record=True)
+# Colour and live spinners only when attached to a terminal, so output piped to a file or read by
+# an agent stays clean. SCVA_FORCE_COLOR=1 forces them on; SCVA_SAVE_SVG=1 saves a terminal SVG.
+_SAVE_SVG = bool(os.environ.get("SCVA_SAVE_SVG"))
+console = Console(force_terminal=True if os.environ.get("SCVA_FORCE_COLOR") else None, record=_SAVE_SVG)
 
 
 HEADER_BANNER = """
@@ -34,7 +39,7 @@ HEADER_BANNER = """
  ╚════██║██║   ██║██╔═══╝ ██╔══██║
  ███████║╚██████╔╝██║     ██║  ██║
  ╚══════╝ ╚═════╝ ╚═╝     ╚═╝  ╚═╝
- Scientific Citation Verification Agent v1.0.0
+ Scientific Citation Verification Agent v{version}
 """
 
 
@@ -54,23 +59,28 @@ def main():
     "--oracle-mode",
     "-m",
     default=None,
-    help="AI Oracle provider mode: antigravity, gemini, openai, claude, deepseek, moonshot, ollama, openrouter, nanogpt, glm, null.",
+    help="Oracle: file (an agent answers via JSON files), claude-code (headless Claude Code), "
+         "claude, openai, gemini, deepseek, moonshot, openrouter, nanogpt, glm, ollama, null. See `scva oracles`.",
 )
-@click.option("--model", default=None, help="LLM model override (e.g. gpt-4o-mini, llama3.2, claude-3-5-haiku).")
+@click.option("--model", default=None, help="Model override (e.g. gpt-4o-mini, llama3.2, claude-haiku-5-5, sonnet).")
 def audit(bib_path: str, tex_path: str, output_dir: str, oracle_mode: str | None, model: str | None):
     """Run full 18-stage citation verification audit on a manuscript and bibliography."""
     cfg = ConfigManager()
     mode = oracle_mode or cfg.get_default_oracle()
 
-    console.print(Panel(Align.center(HEADER_BANNER), border_style="cyan", expand=False))
+    console.print(Panel(Align.center(HEADER_BANNER.format(version=__version__)), border_style="cyan", expand=False))
     console.print(f" [bold dim]Manuscript:[/bold dim] [underline]{Path(tex_path).name}[/underline] | [bold dim]Bibliography:[/bold dim] [underline]{Path(bib_path).name}[/underline] | [bold dim]Oracle:[/bold dim] [bold yellow]{mode}[/bold yellow]\n")
 
-    pipeline = VerificationPipeline(
-        bib_path=bib_path,
-        tex_path=tex_path,
-        output_dir=output_dir,
-        oracle_mode=mode,
-    )
+    try:
+        pipeline = VerificationPipeline(
+            bib_path=bib_path,
+            tex_path=tex_path,
+            output_dir=output_dir,
+            oracle_mode=mode,
+            model=model,
+        )
+    except ValueError as e:  # unknown oracle, missing key, Claude Code not installed
+        raise click.ClickException(str(e))
 
     with Progress(
         SpinnerColumn(spinner_name="dots"),
@@ -93,7 +103,7 @@ def audit(bib_path: str, tex_path: str, output_dir: str, oracle_mode: str | None
     table.add_column("Status / Rating", style="bold green")
 
     readiness = integ.publication_readiness_score * 100
-    readiness_badge = "[bold green]HIGH READINESS[/bold green]" if readiness >= 75 else ("[bold yellow]MODERATE[/bold yellow]" if readiness >= 50 else "[bold red]ACTION REQUIRED[/bold red]")
+    readiness_badge = "[bold yellow]NOT ASSESSED (see warnings)[/bold yellow]" if not report.scores_reliable else "[bold green]HIGH READINESS[/bold green]" if readiness >= 75 else ("[bold yellow]MODERATE[/bold yellow]" if readiness >= 50 else "[bold red]ACTION REQUIRED[/bold red]")
     table.add_row("Publication Readiness Score", f"{readiness:.1f}%", readiness_badge)
 
     bib_q = integ.bibliography_quality_score * 100
@@ -123,19 +133,27 @@ def audit(bib_path: str, tex_path: str, output_dir: str, oracle_mode: str | None
         title="Results Ready",
     ))
 
+    for warning in report.warnings:
+        console.print(Panel(f"[bold yellow]Warning:[/bold yellow] {warning}", border_style="yellow"))
+
     if report.ai_queries_pending > 0:
         console.print(Panel(
-            f"[bold yellow]Notice:[/bold yellow] {report.ai_queries_pending} queries pending AI Oracle review.\n"
-            f"Run [bold cyan]scva ask --output-dir {output_dir}[/bold cyan] to inspect pending queries.",
+            f"{report.ai_queries_pending} queries are waiting for an agent in "
+            f"[bold]{output_path / 'ai_queries.json'}[/bold].\n"
+            f"Answer them into [bold]ai_responses.json[/bold] in the same folder, check the file with "
+            f"[bold cyan]scva ingest-response {output_path / 'ai_responses.json'} -o {output_dir}[/bold cyan], "
+            f"then re-run the same audit command.",
             border_style="yellow",
+            title="Agent answers needed",
         ))
 
-    try:
-        assets_dir = Path("assets")
-        assets_dir.mkdir(exist_ok=True)
-        console.save_svg(str(assets_dir / "terminal_audit.svg"), title="SCVA Citation Audit CLI")
-    except Exception:
-        pass
+    if _SAVE_SVG:
+        try:
+            assets_dir = Path("assets")
+            assets_dir.mkdir(exist_ok=True)
+            console.save_svg(str(assets_dir / "terminal_audit.svg"), title="SCVA Citation Audit CLI")
+        except Exception:
+            pass
 
 
 @main.command()
@@ -164,10 +182,52 @@ def ask(output_dir: str):
 @click.argument("response_path", type=click.Path(exists=True))
 @click.option("--output-dir", "-o", default="./scva_output", help="Audit output directory.")
 def ingest_response(response_path: str, output_dir: str):
-    """Ingest answered AI Oracle responses from JSON file."""
-    oracle = FileBasedOracle(Path(output_dir))
-    count = oracle.ingest(Path(response_path))
-    console.print(f"[bold green]Ingested {count} AI Oracle responses successfully![/bold green]")
+    """Check an answered ai_responses.json and place it where the next audit will read it."""
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    check: ResponseCheck = FileBasedOracle.check_responses(Path(response_path), out / "ai_queries.json")
+
+    for problem in check.problems:
+        console.print(f"[red]x[/red] {problem}")
+    for qid in check.unknown_ids:
+        console.print(f"[red]x[/red] {qid}: not in ai_queries.json (stale answers from another run?)")
+    if check.unanswered:
+        console.print(f"[yellow]{len(check.unanswered)} queries still unanswered: {', '.join(check.unanswered[:5])}"
+                      f"{' ...' if len(check.unanswered) > 5 else ''}[/yellow]")
+
+    if not check.ok:
+        raise click.ClickException(
+            f"{len(check.problems) + len(check.unknown_ids)} problem(s) found; fix them and run this command again."
+        )
+
+    target = out / "ai_responses.json"
+    if Path(response_path).resolve() != target.resolve():
+        shutil.copyfile(response_path, target)
+    console.print(f"[bold green]{check.valid} of {check.total} answers are valid[/bold green] and ready in {target}.")
+    console.print("Re-run the same [bold cyan]scva audit[/bold cyan] command to apply them.")
+
+
+@main.command()
+def oracles():
+    """List the oracle modes and whether each is ready to use on this machine."""
+    cfg = ConfigManager()
+    table = Table(title="SCVA oracles", title_style="bold magenta", border_style="dim")
+    table.add_column("-m mode", style="bold white")
+    table.add_column("Who answers the claim-support questions")
+    table.add_column("Ready?")
+
+    claude_path = cfg.get_endpoint("claude_code_path") or "claude"
+    claude_found = shutil.which(claude_path)
+    table.add_row("file", "An agent (Claude Code, Claude app, Antigravity, ...) via ai_queries.json / ai_responses.json", "[green]always[/green]")
+    table.add_row("claude-code", "Claude Code, run headlessly by scva (no API key)", "[green]yes[/green]" if claude_found else "[red]`claude` not on PATH[/red]")
+    for mode, provider in (("claude", "claude"), ("openai", "openai"), ("gemini", "gemini"), ("deepseek", "deepseek"),
+                           ("moonshot", "moonshot"), ("openrouter", "openrouter"), ("nanogpt", "nanogpt"), ("glm", "glm")):
+        ready = "[green]key set[/green]" if cfg.get_key(provider) else "[dim]no API key[/dim]"
+        table.add_row(mode, f"{provider} API", ready)
+    table.add_row("ollama", f"Local model at {cfg.get_endpoint('ollama_base_url') or 'http://localhost:11434'}", "[dim]start Ollama first[/dim]")
+    table.add_row("null", "Nobody: keyword rules only", "[green]always[/green]")
+    console.print(table)
+    console.print(f"Default: [bold yellow]{cfg.get_default_oracle()}[/bold yellow]  (change with `scva config set-default-oracle <mode>`)")
 
 
 @main.group()
@@ -213,7 +273,7 @@ def config_set_key(provider: str, key: str):
 @config.command("set-default-oracle")
 @click.argument("oracle_name")
 def config_set_default_oracle(oracle_name: str):
-    """Set default oracle provider (antigravity, gemini, openai, claude, deepseek, moonshot, ollama)."""
+    """Set default oracle (file, claude-code, claude, gemini, openai, deepseek, moonshot, ollama, ...)."""
     cfg = ConfigManager()
     cfg.set_default_oracle(oracle_name)
     console.print(f"[bold green]Default oracle provider set to '{oracle_name}'![/bold green]")
@@ -227,6 +287,16 @@ def config_set_model(provider: str, model_name: str):
     cfg = ConfigManager()
     cfg.set_model(provider, model_name)
     console.print(f"[bold green]Default model for '{provider}' set to '{model_name}'![/bold green]")
+
+
+@config.command("set-endpoint")
+@click.argument("name")
+@click.argument("value")
+def config_set_endpoint(name: str, value: str):
+    """Set an endpoint or path (e.g. ollama_base_url, claude_code_path)."""
+    cfg = ConfigManager()
+    cfg.set_endpoint(name, value)
+    console.print(f"[bold green]Endpoint '{name}' set to '{value}'![/bold green]")
 
 
 if __name__ == "__main__":

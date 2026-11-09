@@ -63,3 +63,7 @@ class ClaimSupport:
     evidence_location: str = ""         # e.g. "Abstract, sentence 2"
     confidence: float = 0.0
     verified_by: str = "rule_based"     # "rule_based" | "ai_oracle" | "human"
+
+    @property
+    def claim_text(self) -> str:
+        return self.explanation or self.evidence_quote or f"Claim ID: {self.claim_id}"

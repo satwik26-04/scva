@@ -1,11 +1,32 @@
 """
 Text normalization, string similarity, and matching utilities.
+Robust against missing rapidfuzz dependencies via difflib fallback.
 """
 from __future__ import annotations
 
 import re
 import unicodedata
-from rapidfuzz import fuzz
+import difflib
+
+try:
+    from rapidfuzz import fuzz
+    HAS_RAPIDFUZZ = True
+except ImportError:
+    HAS_RAPIDFUZZ = False
+
+
+def _ratio(s1: str, s2: str) -> float:
+    if HAS_RAPIDFUZZ:
+        return fuzz.ratio(s1, s2)
+    return difflib.SequenceMatcher(None, s1, s2).ratio() * 100.0
+
+
+def _token_sort_ratio(s1: str, s2: str) -> float:
+    if HAS_RAPIDFUZZ:
+        return fuzz.token_sort_ratio(s1, s2)
+    t1 = " ".join(sorted(s1.split()))
+    t2 = " ".join(sorted(s2.split()))
+    return difflib.SequenceMatcher(None, t1, t2).ratio() * 100.0
 
 
 def normalize_title(title: str) -> str:
@@ -30,7 +51,7 @@ def title_similarity(t1: str, t2: str) -> float:
     n2 = normalize_title(t2)
     if not n1 or not n2:
         return 0.0
-    return fuzz.token_sort_ratio(n1, n2) / 100.0
+    return _token_sort_ratio(n1, n2) / 100.0
 
 
 def normalize_author_name(name: str) -> str:
@@ -56,8 +77,7 @@ def author_list_match(list1: list[str], list2: list[str]) -> float:
     matches = 0
     for a1 in norm1:
         for a2 in norm2:
-            # Check family name or high fuzzy match
-            if a1 in a2 or a2 in a1 or fuzz.ratio(a1, a2) > 85:
+            if a1 in a2 or a2 in a1 or _ratio(a1, a2) > 85:
                 matches += 1
                 break
 

@@ -197,7 +197,13 @@ class ConsensusEngine:
     def _verify_authors(
         self, bib_authors: list[str], records: list[SourceRecord]
     ) -> tuple[FieldVerification, list[Author]]:
-        if not records or not records[0].authors:
+        rec = None
+        for r in records:
+            if r.authors:
+                rec = r
+                break
+
+        if not rec or not rec.authors:
             return (
                 FieldVerification(
                     field_name="authors",
@@ -207,8 +213,6 @@ class ConsensusEngine:
                 ),
                 [],
             )
-
-        rec = records[0]
         source_authors_raw = [a.full_name() for a in rec.authors]
         match_score = author_list_match(bib_authors, source_authors_raw)
 

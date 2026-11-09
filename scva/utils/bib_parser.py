@@ -81,7 +81,8 @@ def _convert_v1_entry(fields: dict) -> BibEntry:
 def _convert_v2_entry(entry: Any) -> BibEntry:
     fields = {f.key: f.value for f in entry.fields}
     fields["ID"] = entry.key
-    fields["ENTRYTYPE"] = entry.type
+    # bibtexparser 2.x calls it entry_type; 2.0 betas and 1.x-style objects used .type
+    fields["ENTRYTYPE"] = getattr(entry, "entry_type", None) or getattr(entry, "type", None) or "misc"
     return _convert_v1_entry(fields)
 
 

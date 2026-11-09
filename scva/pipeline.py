@@ -17,7 +17,7 @@ from .stages import (
     run_stage_02_03,
     run_stage_04_05,
     run_stage_06,
-    run_stage_07,
+    run_stage_07_async,
     run_stage_08,
     run_stage_09,
     run_stage_10,
@@ -48,6 +48,7 @@ class VerificationPipeline:
         output_dir: str | Path = "./scva_output",
         oracle_mode: str = "file",
         db_path: Optional[str | Path] = None,
+        model: Optional[str] = None,
     ) -> None:
         self.bib_path = Path(bib_path)
         self.tex_path = Path(tex_path)
@@ -57,7 +58,8 @@ class VerificationPipeline:
         db_file = Path(db_path) if db_path else self.output_dir / "scva.db"
         self.cache = CacheManager(db_file)
 
-        self.oracle = make_oracle(oracle_mode, output_dir=self.output_dir)
+        self.oracle_mode = oracle_mode
+        self.oracle = make_oracle(oracle_mode, output_dir=self.output_dir, model_override=model)
         self.run_id = f"RUN-{str(uuid.uuid4())[:8]}"
 
     async def run(self) -> FinalReport:
@@ -79,7 +81,7 @@ class VerificationPipeline:
         claims = run_stage_06(graph)
 
         # STAGE 7: Claim-to-Citation Verification
-        claim_supports = run_stage_07(claims, knowledge_map, self.oracle)
+        claim_supports = await run_stage_07_async(claims, knowledge_map, self.oracle)
 
         # STAGE 8: Citation Completeness
         tex_content = self.tex_path.read_text(encoding="utf-8", errors="replace")
@@ -141,13 +143,18 @@ class VerificationPipeline:
             self.oracle.flush_queries()
             pending_queries = self.oracle.pending_count()
 
+        warnings = self._warnings(integrity, pending_queries)
+
         final_report = FinalReport(
+            summary=integrity,
             entries=entry_reports,
-            integrity=integrity,
             ai_queries_pending=pending_queries,
             run_id=self.run_id,
             input_tex=str(self.tex_path),
             input_bib=str(self.bib_path),
+            oracle_mode=self.oracle_mode,
+            oracle_errors=list(self.oracle.errors),
+            warnings=warnings,
         )
 
         # Export report artifacts
@@ -158,3 +165,25 @@ class VerificationPipeline:
 
         self.cache.close()
         return final_report
+
+    def _warnings(self, integrity, pending_queries: int) -> list[str]:
+        """Say plainly when the scores cannot be trusted, instead of showing a clean 100%."""
+        warnings: list[str] = []
+        if integrity.total_references and integrity.verified_count == 0:
+            warnings.append(
+                "UNRELIABLE: no reference was verified against an external source (Crossref, DBLP, "
+                "OpenAlex, Semantic Scholar, arXiv). The network may be blocked or offline, so the "
+                "scores below only reflect the absence of detected errors."
+            )
+        if self.oracle.errors:
+            warnings.append(
+                f"UNRELIABLE: the {self.oracle_mode} oracle failed on {len(self.oracle.errors)} "
+                f"quer{'y' if len(self.oracle.errors) == 1 else 'ies'}; those claims fell back to keyword rules. "
+                f"First error: {self.oracle.errors[0]}"
+            )
+        if pending_queries:
+            warnings.append(
+                f"{pending_queries} claim-support quer{'y is' if pending_queries == 1 else 'ies are'} waiting for an "
+                "agent answer (ai_queries.json); claims were judged by keyword rules only until you answer them."
+            )
+        return warnings

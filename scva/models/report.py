@@ -27,6 +27,14 @@ class FieldVerification:
     source: str = ""          # which API source provided the verified value
     note: str = ""
 
+    @property
+    def field(self) -> str:
+        return self.field_name
+
+    @property
+    def value(self) -> str:
+        return self.verified_value or self.bib_value
+
 
 @dataclass
 class MetadataVerification:
@@ -106,6 +114,39 @@ class EntryReport:
             return "CLAIM_UNSUPPORTED"
         return "OK"
 
+    @property
+    def title(self) -> str:
+        for f in self.metadata.fields:
+            if f.field_name == "title":
+                return f.verified_value or f.bib_value
+        return ""
+
+    @property
+    def venue(self) -> str:
+        for f in self.metadata.fields:
+            if f.field_name == "venue":
+                return f.verified_value or f.bib_value
+        return ""
+
+    @property
+    def year(self) -> str:
+        for f in self.metadata.fields:
+            if f.field_name == "year":
+                return f.verified_value or f.bib_value
+        return ""
+
+    @property
+    def authors(self) -> list[str]:
+        for f in self.metadata.fields:
+            if f.field_name in ("authors", "author"):
+                val = f.verified_value or f.bib_value
+                return [a.strip() for a in val.split(" and ") if a.strip()]
+        return []
+
+    @property
+    def fields(self) -> list[FieldVerification]:
+        return self.metadata.fields
+
 
 @dataclass
 class IntegritySummary:
@@ -130,35 +171,43 @@ class IntegritySummary:
     publication_readiness_score: float = 0.0
 
     def compute_scores(self) -> None:
-        n = max(self.total_references, 1)
-        # Bibliography quality: penalise metadata errors and duplicates
-        self.bibliography_quality_score = max(
-            0.0,
-            1.0 - (self.metadata_error_count / n) * 0.6
-                - (self.duplicate_references / n) * 0.2
-                - (self.broken_urls / n) * 0.2
-        )
-        # Citation quality: penalise unsupported / contradicted claims
-        total_claims = max(
-            self.unsupported_claims + self.contradicted_claims + self.verified_count, 1
-        )
-        self.citation_quality_score = max(
-            0.0,
-            1.0 - (self.unsupported_claims / total_claims) * 0.5
-                - (self.contradicted_claims / total_claims) * 1.0
-        )
-        self.publication_readiness_score = (
-            0.6 * self.bibliography_quality_score
-            + 0.4 * self.citation_quality_score
+        if self.total_references == 0:
+            self.bibliography_quality_score = 1.0
+            self.citation_quality_score = 1.0
+            self.publication_readiness_score = 1.0
+            return
+
+        bib_err_ratio = self.metadata_error_count / max(1, self.total_references)
+        self.bibliography_quality_score = round(max(0.0, 1.0 - (bib_err_ratio * 0.4)), 2)
+
+        claim_err_ratio = self.claim_mismatch_count / max(1, self.total_references)
+        self.citation_quality_score = round(max(0.0, 1.0 - (claim_err_ratio * 0.5)), 2)
+
+        self.publication_readiness_score = round(
+            (0.5 * self.bibliography_quality_score) + (0.5 * self.citation_quality_score), 2
         )
 
 
 @dataclass
 class FinalReport:
+    summary: IntegritySummary
     entries: list[EntryReport] = field(default_factory=list)
-    integrity: IntegritySummary = field(default_factory=IntegritySummary)
+    uncited_entries: list[str] = field(default_factory=list)
+    missing_citations: list[str] = field(default_factory=list)
     ai_queries_pending: int = 0
-    run_id: str = ""
-    input_tex: str = ""
-    input_bib: str = ""
-    scva_version: str = "1.0.0"
+    run_id: str = "RUN-001"
+    scva_version: str = "2.0.0"
+    input_tex: str = "manuscript.tex"
+    input_bib: str = "references.bib"
+    oracle_mode: str = ""
+    oracle_errors: list[str] = field(default_factory=list)
+    #: Reasons the scores should not be taken at face value (nothing verified, oracle failures...).
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def scores_reliable(self) -> bool:
+        return not any(w.startswith("UNRELIABLE") for w in self.warnings)
+
+    @property
+    def integrity(self) -> IntegritySummary:
+        return self.summary

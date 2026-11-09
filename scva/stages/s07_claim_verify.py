@@ -5,8 +5,13 @@ Uses rule-based classification + delegates complex/ambiguous claims to the AI Or
 """
 from __future__ import annotations
 
+import asyncio
+from typing import Optional
+
+import aiohttp
+
 from ..models.paper import Claim, ClaimSupport, ClaimSupportLabel, PaperKnowledge
-from ..oracle import AIOracle, make_claim_support_query
+from ..oracle import AIOracle, AIQuery, AIResponse, make_claim_support_query, run_coroutine_sync
 from ..utils.text_utils import title_similarity
 
 
@@ -18,8 +23,50 @@ def run_stage_07(
     knowledge_map: dict[str, PaperKnowledge],
     oracle: AIOracle,
 ) -> list[ClaimSupport]:
-    """Verify all claims against their cited papers."""
+    """Verify all claims against their cited papers (synchronous entry point)."""
+    if oracle.is_async:
+        return run_coroutine_sync(run_stage_07_async(claims, knowledge_map, oracle))
+    results, pending = _plan(claims, knowledge_map)
+    for index, claim, key, query in pending:
+        results[index] = _apply_oracle(results[index], claim, key, oracle.query(query))
+    return results
+
+
+async def run_stage_07_async(
+    claims: list[Claim],
+    knowledge_map: dict[str, PaperKnowledge],
+    oracle: AIOracle,
+) -> list[ClaimSupport]:
+    """Verify all claims, asking an API or Claude Code oracle many questions concurrently."""
+    results, pending = _plan(claims, knowledge_map)
+    if not pending:
+        return results
+
+    if not oracle.is_async:
+        for index, claim, key, query in pending:
+            results[index] = _apply_oracle(results[index], claim, key, oracle.query(query))
+        return results
+
+    gate = asyncio.Semaphore(max(1, oracle.max_concurrency))
+
+    async def ask(session: aiohttp.ClientSession, query: AIQuery) -> Optional[AIResponse]:
+        async with gate:
+            return await oracle.query_async(query, session)
+
+    async with aiohttp.ClientSession() as session:
+        answers = await asyncio.gather(*(ask(session, query) for _, _, _, query in pending))
+    for (index, claim, key, _), answer in zip(pending, answers):
+        results[index] = _apply_oracle(results[index], claim, key, answer)
+    return results
+
+
+def _plan(
+    claims: list[Claim],
+    knowledge_map: dict[str, PaperKnowledge],
+) -> tuple[list[ClaimSupport], list[tuple[int, Claim, str, AIQuery]]]:
+    """Rule-based first pass; also lists the claims that still need an oracle's judgement."""
     results: list[ClaimSupport] = []
+    pending: list[tuple[int, Claim, str, AIQuery]] = []
 
     for claim in claims:
         for key in claim.citation_keys:
@@ -41,7 +88,7 @@ def run_stage_07(
             # 1. Attempt rule-based verification
             support = _rule_based_verify(claim, pk)
 
-            # 2. If ambiguous or low confidence, delegate to AI Oracle
+            # 2. If ambiguous or low confidence, delegate to the AI oracle
             if support.label in (ClaimSupportLabel.UNVERIFIED, ClaimSupportLabel.PARTIALLY_SUPPORTED) or support.confidence < 0.6:
                 query = make_claim_support_query(
                     claim_text=claim.text,
@@ -49,28 +96,44 @@ def run_stage_07(
                     paper_abstract=pk.abstract,
                     paper_title=pk.title,
                 )
-                oracle_response = oracle.query(query)
-                if oracle_response and oracle_response.result:
-                    res_dict = oracle_response.result
-                    label_str = res_dict.get("label", "UNVERIFIED")
-                    try:
-                        label = ClaimSupportLabel(label_str)
-                    except ValueError:
-                        label = ClaimSupportLabel.UNVERIFIED
-
-                    support = ClaimSupport(
-                        claim_id=claim.claim_id,
-                        citation_key=key,
-                        label=label,
-                        explanation=res_dict.get("explanation", oracle_response.explanation),
-                        evidence_quote=res_dict.get("evidence_quote", ""),
-                        confidence=oracle_response.confidence,
-                        verified_by=oracle_response.verified_by,
-                    )
+                pending.append((len(results), claim, key, query))
 
             results.append(support)
 
-    return results
+    return results, pending
+
+
+def _parse_label(value: object) -> ClaimSupportLabel:
+    """Accept any capitalisation or spacing an oracle might use for a label."""
+    text = str(value or "").strip().upper().replace(" ", "_").replace("-", "_")
+    try:
+        return ClaimSupportLabel(text)
+    except ValueError:
+        return ClaimSupportLabel.UNVERIFIED
+
+
+def _apply_oracle(
+    current: ClaimSupport,
+    claim: Claim,
+    key: str,
+    response: Optional[AIResponse],
+) -> ClaimSupport:
+    """Replace the rule-based verdict with the oracle's, when it gave a usable one."""
+    if not response or not isinstance(response.result, dict):
+        return current
+    res = response.result
+    label = _parse_label(res.get("label"))
+    if label is ClaimSupportLabel.UNVERIFIED:
+        return current  # unusable answer: keep the rule-based verdict rather than erase it
+    return ClaimSupport(
+        claim_id=claim.claim_id,
+        citation_key=key,
+        label=label,
+        explanation=res.get("explanation") or response.explanation,
+        evidence_quote=res.get("evidence_quote", ""),
+        confidence=response.confidence,
+        verified_by=response.verified_by,
+    )
 
 
 def _rule_based_verify(claim: Claim, pk: PaperKnowledge) -> ClaimSupport:
