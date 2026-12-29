@@ -76,23 +76,42 @@ def parse_tex_string(text: str, file_path: str = "manuscript.tex") -> list[Citat
     return occurrences
 
 
+# Lines that end the text block a sentence can belong to. An \item line starts a new block.
+_BLOCK_BREAK = re.compile(r"\s*(?:$|\\(?:part|chapter|(?:sub)*section|(?:sub)?paragraph|begin|end)\b)")
+_ITEM_START = re.compile(r"\s*\\item\b")
+
+# Full stops that do not end a sentence. "et al." may end one, so it only blocks a split when
+# the next word is not capitalised.
+_ABBREVIATION = re.compile(
+    r"(?:\b(?:e\.g|i\.e|cf|vs|resp|approx|Eqs?|Figs?|Secs?|Refs?|Tabs?|Thms?|Dr|Prof)\.)$"
+)
+_ET_AL = re.compile(r"\bet\s+al\.$")
+
+
 def _extract_sentence(lines: list[str], line_idx: int, char_pos: int) -> str:
-    """Extract full sentence containing line_idx."""
-    # Grab surrounding context (-2 to +2 lines)
-    start = max(0, line_idx - 2)
-    end = min(len(lines), line_idx + 3)
+    """Extract the sentence containing the citation at column char_pos of lines[line_idx]."""
+    start = line_idx
+    while start > 0 and not _ITEM_START.match(lines[start]) and not _BLOCK_BREAK.match(lines[start - 1]):
+        start -= 1
+
+    end = line_idx + 1
+    while end < len(lines) and not _BLOCK_BREAK.match(lines[end]) and not _ITEM_START.match(lines[end]):
+        end += 1
+
     block = " ".join(lines[start:end])
+    cite_pos = sum(len(line) + 1 for line in lines[start:line_idx]) + char_pos
 
-    # Basic sentence splitter
-    sentences = re.split(r"(?<=[.!?])\s+", block)
-    target_line = lines[line_idx]
+    sentence_start = 0
+    for boundary in re.finditer(r"(?<=[.!?])\s+", block):
+        before = block[: boundary.start()]
+        following = block[boundary.end() : boundary.end() + 1]
+        if _ABBREVIATION.search(before) or (_ET_AL.search(before) and not following.isupper()):
+            continue
+        if boundary.end() > cite_pos:
+            return block[sentence_start : boundary.start()].strip()
+        sentence_start = boundary.end()
 
-    for s in sentences:
-        # Find sentence containing the target line snippet
-        if target_line[:20].strip() in s or "\\cite" in s:
-            return s.strip()
-
-    return target_line.strip()
+    return block[sentence_start:].strip()
 
 
 def _extract_paragraph(lines: list[str], line_idx: int) -> str:

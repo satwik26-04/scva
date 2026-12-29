@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scva"
-version = "1.1.0"
+version = "1.1.1"
 description = "Scientific Citation Verification Agent — production-grade bibliographic and semantic citation auditing"
 readme = "README.md"
 requires-python = ">=3.11"

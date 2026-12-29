@@ -83,13 +83,15 @@ def server():
 @pytest.fixture
 def fake_claude(tmp_path):
     """A stand-in `claude` executable. Records argv/stdin/cwd, prints `claude -p --output-format json` output."""
-    log = tmp_path / "claude-calls.jsonl"
+    log = tmp_path / "claude-calls"  # one file per call: concurrent appends lose lines on Windows
+    log.mkdir()
     script = tmp_path / "claude"
     script.write_text(
         f"#!{sys.executable}\n"
-        "import json, os, sys\n"
+        "import json, os, sys, time\n"
         "stdin = sys.stdin.read()\n"
-        f"open({str(log)!r}, 'a').write(json.dumps({{'argv': sys.argv[1:], 'stdin': stdin, 'cwd': os.getcwd()}}) + '\\n')\n"
+        f"open(os.path.join({str(log)!r}, f'{{time.time_ns():020d}}-{{os.getpid()}}.json'), 'w').write("
+        "json.dumps({'argv': sys.argv[1:], 'stdin': stdin, 'cwd': os.getcwd()}))\n"
         "mode = os.environ.get('FAKE_CLAUDE_MODE', 'ok')\n"
         "if mode == 'fail':\n"
         "    sys.stderr.write('not logged in'); sys.exit(1)\n"
@@ -100,8 +102,14 @@ def fake_claude(tmp_path):
         "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': text}))\n"
     )
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    if sys.platform == "win32":
+        # Windows ignores shebangs and extensionless files, so without this shim the tests would
+        # fall through to a real `claude` further down PATH.
+        shim = tmp_path / "claude.cmd"
+        shim.write_text(f'@"{sys.executable}" "{script}" %*\n')
+        script = shim
 
     def calls():
-        return [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
+        return [json.loads(f.read_text()) for f in sorted(log.iterdir())]
 
     return types.SimpleNamespace(parent=script.parent, path=script, calls=calls)
