@@ -102,7 +102,7 @@
                     <td>{{ entry.metadata.errors() | length }}</td>
                     <td>
                         {% if entry.claim_supports %}
-                        {{ entry.claim_supports[0].label.value }}
+                        {{ entry.claim_status() }}
                         {% else %}
                         N/A
                         {% endif %}

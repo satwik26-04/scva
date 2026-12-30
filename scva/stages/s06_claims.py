@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from ..models.citation import CitationGraph, CitationOccurrence
 from ..models.paper import Claim
+from ..utils.passages import find_acronyms
 
 
 CLAIM_INDICATORS = [
@@ -25,8 +26,13 @@ CLAIM_INDICATORS = [
 ]
 
 
-def run_stage_06(graph: CitationGraph) -> list[Claim]:
-    """Extract all claims associated with citations from the manuscript graph."""
+def run_stage_06(graph: CitationGraph, tex_content: str = "") -> list[Claim]:
+    """Extract all claims associated with citations from the manuscript graph.
+
+    tex_content supplies the manuscript's acronym definitions, so that a claim about "CoM" can be
+    matched to a cited paper that writes "center of mass".
+    """
+    acronyms = find_acronyms(tex_content)
     claims: list[Claim] = []
     claim_counter = 1
 
@@ -50,6 +56,9 @@ def run_stage_06(graph: CitationGraph) -> list[Claim]:
                 tex_file=occ.tex_file,
                 line_number=occ.line_number,
                 is_attributed=True,
+                search_terms=" ".join(
+                    acronyms[w] for w in dict.fromkeys(re.findall(r"[a-z]+", sentence.lower())) if w in acronyms
+                ),
             )
             claims.append(claim_obj)
             claim_counter += 1

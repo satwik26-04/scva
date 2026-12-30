@@ -28,6 +28,9 @@ def generate_markdown_report(report: FinalReport, output_path: Path) -> Path:
     lines.append(f"- **Corrected Entries:** {integ.corrected_count}")
     lines.append(f"- **Metadata Mismatches:** {integ.metadata_error_count} (Years: {integ.wrong_year}, Pages: {integ.wrong_pages}, Venues: {integ.wrong_venue}, Authors: {integ.wrong_authors})")
     lines.append(f"- **Unsupported / Contradicted Claims:** {integ.unsupported_claims + integ.contradicted_claims}")
+    lines.append(f"- **Weakly Supported Claims (indirect or background only):** {integ.weak_claims}")
+    lines.append(f"- **Unverified Claims (no paper text found):** {integ.unverified_claims} of {integ.total_claims}")
+    lines.append(f"- **Claims Checked Against:** full text {integ.full_text_claims}, abstract only {integ.abstract_only_claims}")
     lines.append(f"- **Duplicate References:** {integ.duplicate_references}")
     lines.append(f"- **Uncited BibTeX Entries:** {integ.unused_references}\n")
 
@@ -52,20 +55,22 @@ def generate_markdown_report(report: FinalReport, output_path: Path) -> Path:
         lines.append(f"- **Authors:** {', '.join(entry.authors)}")
         lines.append(f"- **Venue/Year:** {entry.venue} ({entry.year})\n")
 
-        lines.append("| Field | Verified Value | Status | Source |")
-        lines.append("|---|---|---|---|")
+        lines.append("| Field | Verified Value | Status | Source | Note |")
+        lines.append("|---|---|---|---|---|")
         for f in entry.fields:
-            s_tag = f"[{f.status}]"
-            lines.append(f"| `{f.field}` | `{f.value}` | {s_tag} | {f.source} |")
+            s_tag = f"[{f.status.value}]"
+            lines.append(f"| `{f.field}` | `{f.value}` | {s_tag} | {f.source} | {f.note} |")
         lines.append("")
 
         if entry.claim_supports:
             lines.append("**Claim Support Statements:**")
             for cs in entry.claim_supports:
-                c_tag = f"[{cs.label}]"
+                c_tag = f"[{cs.label.value}]"
+                basis = {"full_text": "full text", "abstract": "abstract only"}.get(cs.evidence_basis, "no paper text")
                 lines.append(f"- {c_tag} Claim: *\"{cs.claim_text}\"*")
+                lines.append(f"  - Assessment ({basis}, {cs.verified_by}): {cs.explanation}")
                 if cs.evidence_quote:
-                    lines.append(f"  > *\"{cs.evidence_quote}\"* ({cs.evidence_location})")
+                    lines.append(f"  - Evidence: *\"{cs.evidence_quote}\"* ({cs.evidence_location})")
             lines.append("")
 
         # Recommendations

@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 from typing import Optional
+from urllib.parse import urlencode
 import aiohttp
 
 from .base import MetadataSource, SourceRecord
@@ -17,7 +18,7 @@ class ArXivSource(MetadataSource):
     name = "arXiv"
     reliability_weight = 0.80
 
-    API_URL = "http://export.arxiv.org/api/query"
+    API_URL = "https://export.arxiv.org/api/query"
 
     async def fetch_by_doi(self, session: aiohttp.ClientSession, doi: str) -> Optional[SourceRecord]:
         return None  # arXiv API is queried via arXiv ID or title search
@@ -34,8 +35,9 @@ class ArXivSource(MetadataSource):
     async def search_by_title(
         self, session: aiohttp.ClientSession, title: str, author_hint: str = ""
     ) -> Optional[SourceRecord]:
-        clean_title = re.sub(r"[^\w\s]", "", title)
-        url = f"{self.API_URL}?searchquery=ti:\"{clean_title}\"&max_results=1"
+        clean_title = re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", title)).strip()
+        query = urlencode({"search_query": f'ti:"{clean_title}"', "max_results": 1})
+        url = f"{self.API_URL}?{query}"
         bytes_data = await fetch_bytes(session, url)
         if not bytes_data:
             return None

@@ -1,6 +1,6 @@
 ---
 name: scva-citation-audit
-description: Audit a BibTeX bibliography and LaTeX manuscript with SCVA (Scientific Citation Verification Agent). It verifies reference metadata against Crossref, DBLP, OpenAlex, Semantic Scholar and arXiv, checks that cited papers actually support the claims made about them, and produces a corrected .bib. Works in any agent that can run shell commands and read and write files (for example Claude Code, the Claude app, Antigravity, or similar). Use whenever the user wants to check, clean or verify references, citations, a .bib file, or a paper before submission (AAAI, NeurIPS, ICML, ICLR, CVPR, Nature, Science), even if they never say "scva".
+description: Audit a BibTeX bibliography and LaTeX manuscript with SCVA (Scientific Citation Verification Agent). It verifies reference metadata against Crossref, DBLP, OpenAlex, Semantic Scholar, arXiv and OpenReview, checks that cited papers actually support the claims made about them, and produces a corrected .bib. Works in any agent that can run shell commands and read and write files (for example Claude Code, the Claude app, Antigravity, or similar). Use whenever the user wants to check, clean or verify references, citations, a .bib file, or a paper before submission (AAAI, NeurIPS, ICML, ICLR, CVPR, Nature, Science), even if they never say "scva".
 ---
 
 # SCVA citation audit
@@ -32,17 +32,17 @@ Use SCVA 1.1.0 or newer (`pip install -U scva`). Older versions crash with `'Ent
 
 3. Check that the lookups actually worked **before** trusting any score. Unreachable sources leave fields `UNVERIFIED` rather than wrong, which can still yield 100% scores. SCVA now prints a warning (and marks readiness `NOT ASSESSED`) when no reference was verified or the oracle failed; the same text is in `report.md` and in `warnings` in `report.json`. Also compare `Verified References` with `Total References`: if it is far lower, the metadata sources were only partly reached. Tell the user, and do not describe the bibliography as clean.
 4. With `-m file`, if `scva_output/ai_queries.json` has entries (`pending_count` > 0), do the oracle loop below, then re-run the exact same `scva audit` command. With `-m claude-code` or an API oracle there is no loop: the run answers the questions itself. If the oracle failed (warning in the summary), fix the cause it names (not logged in, bad key, model name) and re-run; claims it could not judge fell back to keyword rules.
-5. Report back: the readiness and quality scores, which entries have metadata errors (with the corrected values), uncited and duplicate entries, and every claim labelled `DOES_NOT_SUPPORT` or `CONTRADICTS` with the sentence and the reason. Offer `references_corrected.bib` as a replacement; let the user decide whether to overwrite their file.
+5. Report back: the readiness and quality scores, which entries have metadata errors (with the corrected values), uncited and duplicate entries, and every claim labelled `DOES_NOT_SUPPORT` or `CONTRADICTS` with the sentence and the reason. Also say how many claims were checked against full text, against the abstract only, or not at all (`UNVERIFIED`). Offer `references_corrected.bib` as a replacement; let the user decide whether to overwrite their file.
 
 ## Answering oracle queries
 
-List the pending questions with `scva ask -o scva_output`, or read `scva_output/ai_queries.json` directly. Each query has `query_id`, `query_type`, `citation_key`, `claim_text`, `instruction` and `context` (for claims: the cited paper's title and abstract).
+List the pending questions with `scva ask -o scva_output`, or read `scva_output/ai_queries.json` directly. Each query has `query_id`, `query_type`, `citation_key`, `claim_text`, `instruction` and `context` (for claims: the cited paper's title and abstract, plus `paper_passages`, the relevant parts of its full text with page numbers, when an open-access PDF was found).
 
 In the current version only `CLAIM_SUPPORT` queries are generated. Two other types exist in the code (`PRIMARY_SOURCE`, `METADATA_CONFLICT`); if you see one, answer in the shape its `expected_format` field shows.
 
-For `CLAIM_SUPPORT`, judge only from the abstract in `context`. Do not fill gaps from memory of the paper; if the abstract does not settle it, pick a weaker label and say so in the explanation, because an overconfident "supported" is the failure this tool exists to catch.
+For `CLAIM_SUPPORT`, judge only from the passages and abstract in `context`, and only the part of the sentence attributed to `citation_key`. Do not fill gaps from memory of the paper; if the text does not settle it, pick a weaker label and say so in the explanation, because an overconfident "supported" is the failure this tool exists to catch.
 
-| Label | Use when the abstract |
+| Label | Use when the provided text |
 |---|---|
 | `FULLY_SUPPORTED` | directly states what the manuscript claims |
 | `PARTIALLY_SUPPORTED` | supports part of the claim or a weaker version |
@@ -60,7 +60,7 @@ Write `scva_output/ai_responses.json` (this exact location is what the next run 
       "query_id": "<copied from the query>",
       "result": {
         "label": "PARTIALLY_SUPPORTED",
-        "evidence_quote": "<short verbatim quote from the abstract, or empty if none>",
+        "evidence_quote": "<short verbatim quote from the provided text, or empty if none>",
         "explanation": "<one or two sentences>"
       },
       "confidence": 0.8,
@@ -98,7 +98,7 @@ scva audit "refs.bib" "paper.tex" -o scva_output -m claude --model claude-sonnet
 
 ## Where you are running matters
 
-The audit makes outbound HTTPS calls to `api.crossref.org`, `api.openalex.org`, `api.semanticscholar.org`, `export.arxiv.org` / `arxiv.org`, `dblp.org` and `doi.org`.
+The audit makes outbound HTTPS calls to `api.crossref.org`, `api.openalex.org`, `api.semanticscholar.org`, `export.arxiv.org` / `arxiv.org`, `sparql.dblp.org`, `api.openreview.net` / `api2.openreview.net` and `api.unpaywall.org`, and downloads open-access PDFs from the hosts those services point to.
 
 - **Claude Code** (best fit): runs on the user's machine with normal network access and local files. Install the skill as `.claude/skills/scva-citation-audit/SKILL.md` in the project, or `~/.claude/skills/scva-citation-audit/SKILL.md` for every project. Ask for an audit in plain words, or invoke it as `/scva-citation-audit`. Use `-m file` and answer queries yourself, or `-m claude-code` to let SCVA run them through headless Claude Code in one pass (no key needed). If `claude` is not on PATH, `scva config set-endpoint claude_code_path <full path>`.
 - **Claude app** (claude.ai or desktop): upload this skill's folder (zipped, with `SKILL.md` inside) in the app's Skills settings, with code execution and file creation turned on. Have the user attach the `.bib` and `.tex` files, run `pip install scva` in the sandbox, and send the output files back. The sandbox's network is often limited to package registries, in which case every field comes back `UNVERIFIED`. Check step 3 above; if the hosts are blocked, say so and suggest an organization owner allow them under the network access settings, or that the user run the audit in Claude Code instead.

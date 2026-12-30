@@ -43,11 +43,7 @@ def _convert_v1_entry(fields: dict) -> BibEntry:
 
     authors = _parse_authors(fields.get("author", ""))
     doi = _clean_doi(fields.get("doi", ""))
-    arxiv_id = _extract_arxiv_id(
-        fields.get("eprint", "")
-        or fields.get("journal", "")
-        or fields.get("url", "")
-    )
+    arxiv_id = _find_arxiv_id(fields)
 
     venue = (
         fields.get("journal")
@@ -122,6 +118,22 @@ def _clean_doi(doi: str) -> Optional[str]:
     return doi if doi else None
 
 
+def _find_arxiv_id(fields: dict) -> Optional[str]:
+    """Look for an arXiv ID wherever people put one, including note = {arXiv:1707.06347}."""
+    prefix = str(fields.get("archiveprefix") or fields.get("eprinttype") or "arxiv").lower()
+    if fields.get("eprint") and prefix == "arxiv":
+        found = _extract_arxiv_id(fields["eprint"])
+        if found:
+            return found
+    for name in ("journal", "url", "note", "howpublished", "doi", "booktitle"):
+        value = fields.get(name) or ""
+        if "arxiv" in value.lower():
+            found = _extract_arxiv_id(value)
+            if found:
+                return found
+    return None
+
+
 def _extract_arxiv_id(s: str) -> Optional[str]:
     if not s:
         return None
@@ -134,29 +146,48 @@ def _extract_arxiv_id(s: str) -> Optional[str]:
     return None
 
 
+_MONTHS = frozenset("jan feb mar apr may jun jul aug sep oct nov dec".split())
+
+
+def _author_string(authors: list[Author]) -> str:
+    return " and ".join(f"{a.family}, {a.given}" if a.family and a.given else a.full_name() for a in authors)
+
+
+def set_raw_field(entry: BibEntry, field_name: str) -> None:
+    """Copy one corrected field of the entry into raw_fields, which is what gets exported."""
+    raw = entry.raw_fields
+    if field_name == "authors":
+        raw["author"] = _author_string(entry.authors)
+    elif field_name == "venue":
+        name = next((n for n in ("journal", "booktitle", "series") if raw.get(n)), None)
+        raw[name or ("journal" if entry.entry_type == "article" else "booktitle")] = entry.venue
+    else:
+        raw[field_name] = getattr(entry, field_name) or ""
+
+
 def bib_entry_to_string(entry: BibEntry) -> str:
+    """Write an entry as BibTeX. Entries read from a file keep all their fields, order and braces."""
+    if entry.raw_fields:
+        fields = {k: v for k, v in entry.raw_fields.items() if k not in ("ID", "ENTRYTYPE")}
+    else:
+        fields = {
+            "title": entry.title,
+            "author": _author_string(entry.authors),
+            "journal" if entry.entry_type == "article" else "booktitle": entry.venue,
+            "year": entry.year,
+            "volume": entry.volume,
+            "number": entry.number,
+            "pages": entry.pages,
+            "doi": entry.doi,
+            "url": entry.url,
+            "publisher": entry.publisher,
+            "eprint": entry.arxiv_id,
+            "note": entry.note,
+        }
     lines = [f"@{entry.entry_type}{{{entry.key},"]
-
-    def _field(name: str, val: Optional[str]) -> None:
-        if val:
-            lines.append(f"  {name}={{{val}}},")
-
-    _field("title", entry.title)
-    if entry.authors:
-        author_str = " and ".join(
-            f"{a.family}, {a.given}" if a.family and a.given else a.full_name()
-            for a in entry.authors
-        )
-        lines.append(f"  author={{{author_str}}},")
-    _field("journal" if entry.entry_type == "article" else "booktitle", entry.venue)
-    _field("year", entry.year)
-    _field("volume", entry.volume)
-    _field("number", entry.number)
-    _field("pages", entry.pages)
-    _field("doi", entry.doi)
-    _field("url", entry.url)
-    _field("publisher", entry.publisher)
-    _field("arxiv_id", entry.arxiv_id)
-
+    for name, value in fields.items():
+        if value:
+            bare = name == "month" and str(value).lower() in _MONTHS  # a BibTeX macro, not text
+            lines.append(f"  {name}={value}," if bare else f"  {name}={{{value}}},")
     lines.append("}")
     return "\n".join(lines)

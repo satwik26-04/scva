@@ -585,28 +585,48 @@ def make_claim_support_query(
     citation_key: str,
     paper_abstract: str,
     paper_title: str,
+    paper_passages: str = "",
 ) -> AIQuery:
+    """Ask whether a paper supports a claim, from its full-text passages when they are available."""
+    basis = "full_text" if paper_passages else "abstract"
+    evidence = f"PAPER ABSTRACT:\n{paper_abstract or '(not available)'}\n\n"
+    if paper_passages:
+        evidence += (
+            "PASSAGES FROM THE PAPER'S FULL TEXT (the parts most relevant to the claim, extracted from "
+            f"the PDF, so symbols and tables may be garbled):\n{paper_passages}\n\n"
+        )
+    # Answers given from the abstract alone must not be reused once the full text is available.
+    query_id = ""
+    if paper_passages:
+        raw = f"{citation_key}::CLAIM_SUPPORT::full_text::{claim_text}"
+        query_id = hashlib.sha256(raw.encode()).hexdigest()[:12]
     return AIQuery(
+        query_id=query_id,
         query_type="CLAIM_SUPPORT",
         citation_key=citation_key,
         claim_text=claim_text,
         instruction=(
-            f"Does the paper '{paper_title}' (abstract below) genuinely support "
+            f"Does the paper '{paper_title}' (text below) genuinely support "
             f"the following claim from a manuscript?\n\n"
             f"CLAIM: {claim_text}\n\n"
-            f"PAPER ABSTRACT:\n{paper_abstract}\n\n"
-            f"Classify the support and explain."
+            f"In the claim, this paper's citation key is '{citation_key}'. The sentence may cite other papers "
+            f"or describe the manuscript's own work: judge only what is attributed to '{citation_key}'.\n\n"
+            f"{evidence}"
+            f"Classify the support and explain. Check numbers and settings against the text. If the text "
+            f"provided does not settle the point, say so rather than assuming."
         ),
         context={
             "claim": claim_text,
             "paper_title": paper_title,
             "paper_abstract": paper_abstract,
+            "paper_passages": paper_passages,
+            "evidence_basis": basis,
             "citation_key": citation_key,
         },
         expected_format={
             "result": {
                 "label": "one of: FULLY_SUPPORTED | PARTIALLY_SUPPORTED | INDIRECT_SUPPORT | BACKGROUND_ONLY | DOES_NOT_SUPPORT | CONTRADICTS",
-                "evidence_quote": "short verbatim quote from the abstract",
+                "evidence_quote": "short verbatim quote from the text above",
                 "explanation": "your reasoning",
             },
             "confidence": "float 0-1",

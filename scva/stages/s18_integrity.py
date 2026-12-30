@@ -41,6 +41,15 @@ def run_stage_18(
 
         # Count claim mismatches
         for cs in r.claim_supports:
+            summary.total_claims += 1
+            if cs.label == ClaimSupportLabel.UNVERIFIED:
+                summary.unverified_claims += 1
+            elif cs.label in (ClaimSupportLabel.INDIRECT_SUPPORT, ClaimSupportLabel.BACKGROUND_ONLY):
+                summary.weak_claims += 1
+            if cs.evidence_basis == "full_text":
+                summary.full_text_claims += 1
+            elif cs.evidence_basis == "abstract":
+                summary.abstract_only_claims += 1
             if cs.label == ClaimSupportLabel.DOES_NOT_SUPPORT:
                 summary.unsupported_claims += 1
                 summary.claim_mismatch_count += 1

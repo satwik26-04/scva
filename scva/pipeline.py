@@ -37,6 +37,9 @@ from .reports import (
     generate_csv_export,
 )
 
+#: Metadata sources queried in stages 2 and 3
+SOURCE_NAMES = ("Crossref", "DBLP", "OpenAlex", "SemanticScholar", "arXiv")
+
 
 class VerificationPipeline:
     """Master pipeline executor for SCVA."""
@@ -78,13 +81,13 @@ class VerificationPipeline:
         knowledge_map = await run_stage_04_05(entries_list, self.cache)
 
         # STAGE 6: Claim Extraction
-        claims = run_stage_06(graph)
+        tex_content = self.tex_path.read_text(encoding="utf-8", errors="replace")
+        claims = run_stage_06(graph, tex_content)
 
         # STAGE 7: Claim-to-Citation Verification
         claim_supports = await run_stage_07_async(claims, knowledge_map, self.oracle)
 
         # STAGE 8: Citation Completeness
-        tex_content = self.tex_path.read_text(encoding="utf-8", errors="replace")
         missing_citations = run_stage_08(tex_content)
 
         # STAGE 9: Overcitation / Density
@@ -144,6 +147,13 @@ class VerificationPipeline:
             pending_queries = self.oracle.pending_count()
 
         warnings = self._warnings(integrity, pending_queries)
+        answered = {name for v in verifications.values() for name in v.sources_returned}
+        silent = [name for name in SOURCE_NAMES if name not in answered]
+        if answered and silent:
+            warnings.append(
+                f"No metadata came back from {', '.join(silent)} for any reference (blocked, rate-limited or "
+                "offline), so the references were checked against the remaining sources only."
+            )
 
         final_report = FinalReport(
             summary=integrity,

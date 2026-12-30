@@ -47,6 +47,9 @@ class CrossrefSource(MetadataSource):
         # Title
         titles = msg.get("title", [])
         title = titles[0] if titles else ""
+        subtitles = msg.get("subtitle") or []
+        if title and subtitles and subtitles[0].lower() not in title.lower():
+            title = f"{title}: {subtitles[0]}"
 
         # Authors
         authors: list[Author] = []
@@ -68,7 +71,7 @@ class CrossrefSource(MetadataSource):
                 break
 
         # Page range
-        page = msg.get("page")
+        page = msg.get("page") or msg.get("article-number")
 
         # Volume / Issue
         volume = msg.get("volume")

@@ -1,7 +1,8 @@
 """
 Stage 7: Claim-to-Citation Verification.
 Determines whether each cited paper genuinely supports the nearby claim.
-Uses rule-based classification + delegates complex/ambiguous claims to the AI Oracle.
+Asks the AI oracle about every claim whose paper was retrieved, giving it the relevant passages of
+the full text. Keyword rules supply the verdict only when no oracle answers.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import aiohttp
 
 from ..models.paper import Claim, ClaimSupport, ClaimSupportLabel, PaperKnowledge
 from ..oracle import AIOracle, AIQuery, AIResponse, make_claim_support_query, run_coroutine_sync
-from ..utils.text_utils import title_similarity
+from ..utils.passages import select_passages
 
 
 NEGATION_WORDS = {"not", "never", "no", "fails", "failed", "unsupported", "cannot", "n't"}
@@ -71,7 +72,7 @@ def _plan(
     for claim in claims:
         for key in claim.citation_keys:
             pk = knowledge_map.get(key)
-            if not pk or not (pk.abstract or pk.conclusions):
+            if not pk or not (pk.abstract or pk.full_text):
                 # Cannot verify without paper text
                 results.append(
                     ClaimSupport(
@@ -81,22 +82,25 @@ def _plan(
                         explanation="Cited paper text/abstract unavailable for automated verification.",
                         confidence=0.3,
                         verified_by="rule_based",
+                        claim=claim.text,
                     )
                 )
                 continue
 
-            # 1. Attempt rule-based verification
+            # 1. Keyword rules give a fallback verdict
             support = _rule_based_verify(claim, pk)
+            support.claim = claim.text
+            support.evidence_basis = "full_text" if pk.full_text else "abstract"
 
-            # 2. If ambiguous or low confidence, delegate to the AI oracle
-            if support.label in (ClaimSupportLabel.UNVERIFIED, ClaimSupportLabel.PARTIALLY_SUPPORTED) or support.confidence < 0.6:
-                query = make_claim_support_query(
-                    claim_text=claim.text,
-                    citation_key=key,
-                    paper_abstract=pk.abstract,
-                    paper_title=pk.title,
-                )
-                pending.append((len(results), claim, key, query))
+            # 2. Word overlap cannot establish support, so the oracle judges every claim
+            query = make_claim_support_query(
+                claim_text=claim.text,
+                citation_key=key,
+                paper_abstract=pk.abstract,
+                paper_title=pk.title,
+                paper_passages=select_passages(claim.text, pk.full_text, claim.search_terms),
+            )
+            pending.append((len(results), claim, key, query))
 
             results.append(support)
 
@@ -133,13 +137,15 @@ def _apply_oracle(
         evidence_quote=res.get("evidence_quote", ""),
         confidence=response.confidence,
         verified_by=response.verified_by,
+        claim=claim.text,
+        evidence_basis=current.evidence_basis,
     )
 
 
 def _rule_based_verify(claim: Claim, pk: PaperKnowledge) -> ClaimSupport:
     """Perform rule-based keyword & sentiment overlap between claim and paper abstract."""
     claim_words = set(claim.text.lower().split())
-    paper_text = (pk.abstract + " " + pk.conclusions).lower()
+    paper_text = (pk.abstract or pk.full_text[:3000]).lower()
 
     # Calculate token overlap
     words_in_paper = [w for w in claim_words if len(w) > 3 and w in paper_text]

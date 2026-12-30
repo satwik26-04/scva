@@ -26,7 +26,7 @@ def generate_csv_export(report: FinalReport, output_path: Path) -> Path:
 
         for entry in report.entries:
             err_count = len(entry.metadata.errors())
-            claim_status = entry.claim_supports[0].label.value if entry.claim_supports else "UNVERIFIED"
+            claim_status = entry.claim_status() or "N/A"
             recs = " | ".join(entry.recommendations)
 
             writer.writerow([

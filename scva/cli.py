@@ -111,7 +111,11 @@ def audit(bib_path: str, tex_path: str, output_dir: str, oracle_mode: str | None
     table.add_row("Bibliography Quality Score", f"{bib_q:.1f}%", bib_badge)
 
     cit_q = integ.citation_quality_score * 100
-    cit_badge = "[green]VERIFIED SUPPORTED[/green]" if cit_q >= 90 else "[yellow]UNSUPPORTED CLAIMS[/yellow]"
+    cit_badge = (
+        "[yellow]UNSUPPORTED CLAIMS[/yellow]" if integ.claim_mismatch_count
+        else f"[yellow]{integ.unverified_claims} NOT VERIFIED[/yellow]" if integ.unverified_claims
+        else "[green]NO DISCREPANCIES[/green]"
+    )
     table.add_row("Citation Claim Integrity Score", f"{cit_q:.1f}%", cit_badge)
 
     table.add_section()
@@ -119,6 +123,9 @@ def audit(bib_path: str, tex_path: str, output_dir: str, oracle_mode: str | None
     table.add_row("Verified High-Confidence Entries", str(integ.verified_count), f"[dim]{integ.verified_count}/{integ.total_references} entries[/dim]")
     table.add_row("Corrected Metadata Fields", str(integ.corrected_count), "[yellow]Updated in references_corrected.bib[/yellow]")
     table.add_row("Unsupported / Contradicted Claims", str(integ.unsupported_claims + integ.contradicted_claims), "[green]0 Discrepancies[/green]" if (integ.unsupported_claims + integ.contradicted_claims) == 0 else "[red]Review Required[/red]")
+
+    table.add_row("Claims Checked Against Full Text", f"{integ.full_text_claims}/{integ.total_claims}", f"[dim]{integ.abstract_only_claims} abstract only, {integ.unverified_claims} no text[/dim]")
+    table.add_row("Indirect / Background-Only Claims", str(integ.weak_claims), "[yellow]Worth a look[/yellow]" if integ.weak_claims else "[green]None[/green]")
 
     console.print(table)
 

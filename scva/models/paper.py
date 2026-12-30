@@ -24,6 +24,7 @@ class PaperKnowledge:
     key: str
     title: str = ""
     abstract: str = ""
+    full_text: str = ""                 # PDF text, pages separated by form feeds
     problem: str = ""
     method: str = ""
     dataset: str = ""
@@ -50,6 +51,7 @@ class Claim:
     tex_file: str = ""
     line_number: int = 0
     is_attributed: bool = True          # False = claim with no citation
+    search_terms: str = ""              # spelled-out acronyms, to find passages in the paper
 
 
 @dataclass
@@ -63,7 +65,9 @@ class ClaimSupport:
     evidence_location: str = ""         # e.g. "Abstract, sentence 2"
     confidence: float = 0.0
     verified_by: str = "rule_based"     # "rule_based" | "ai_oracle" | "human"
+    claim: str = ""                     # the manuscript sentence being checked
+    evidence_basis: str = ""            # "full_text" | "abstract" | "" (nothing retrieved)
 
     @property
     def claim_text(self) -> str:
-        return self.explanation or self.evidence_quote or f"Claim ID: {self.claim_id}"
+        return self.claim or f"Claim ID: {self.claim_id}"

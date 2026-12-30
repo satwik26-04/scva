@@ -30,6 +30,7 @@ class FakeServer:
 
     def __init__(self):
         self.requests = []
+        self.hits = 0
         self.status = 200
         self.reply = None  # callable(path, body) -> dict
         self.delay = 0.0
@@ -38,7 +39,8 @@ class FakeServer:
         self._runner = None
 
     async def _handle(self, request: web.Request):
-        body = await request.json()
+        self.hits += 1
+        body = await request.json() if request.can_read_body else {}
         self.requests.append({"path": request.path, "headers": dict(request.headers), "body": body})
         if self.delay:
             await asyncio.sleep(self.delay)

@@ -61,7 +61,7 @@ class BibEntry:
         return (
             self.entry_type in ("misc", "unpublished")
             or "arxiv" in (self.venue or "").lower()
-            or (self.arxiv_id is not None and not self.doi)
+            or (self.arxiv_id is not None and not self.doi and not self.venue)
         )
 
 

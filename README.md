@@ -12,12 +12,13 @@
 
 ## Key Features
 
-- **Multi-Source Metadata Consensus:** Cross-verifies references against Crossref, DBLP, OpenAlex, Semantic Scholar, and arXiv.
+- **Multi-Source Metadata Consensus:** Cross-verifies references against Crossref, DBLP, OpenAlex, Semantic Scholar, arXiv, and OpenReview.
 - **Multi-Provider AI Oracle:** Supports DeepSeek, Moonshot AI (Kimi), Google Gemini, OpenAI, Anthropic Claude, OpenRouter, NanoGPT, Zhipu GLM, and Local LLMs (Ollama).
 - **Agent Integration:** Works with any coding or chat agent that can run shell commands and read/write files (Claude Code, the Claude app, Antigravity, and others) via a zero-config `ai_queries.json` / `ai_responses.json` file protocol (`-m file`), with `scva ingest-response` validating the agent's answers.
 - **Claude Code Oracle:** `-m claude-code` runs headless Claude Code for you (`claude -p`, sandboxed: no tools, no MCP servers, no project files), so a whole audit finishes in one pass with no API key.
 - **Honest Scores:** warns, and marks readiness `NOT ASSESSED`, when no reference could be verified or the oracle failed, instead of showing a clean 100%.
 - **Claim-to-Citation Audit:** Verifies if cited papers genuinely support manuscript assertions (`FULLY_SUPPORTED`, `CONTRADICTS`, etc.).
+- **Full-Text Evidence:** Finds open-access PDFs (arXiv, Semantic Scholar, OpenAlex, Unpaywall), gives the oracle the passages relevant to each claim, and checks that quoted evidence really occurs in the paper. Falls back to the abstract when no PDF is available, and reports which was used.
 - **Automatic BibTeX Repair:** Generates clean, corrected, publication-ready `.bib` files.
 - **Multi-Format Exports:** Produces Markdown reports, interactive HTML dashboards, JSON, CSV, and corrected BibTeX.
 
@@ -46,7 +47,7 @@
 
    The agent runs SCVA, answers the claim-support questions via `-m file`, and delivers a corrected `.bib` plus reports. For unattended runs use `-m claude-code` (Claude Code installed) or an API provider such as `-m claude`.
 
-> **Network note:** metadata verification calls Crossref, DBLP, OpenAlex, Semantic Scholar and arXiv. Agents running in a sandbox with restricted network access (this can include the Claude app) will see every field come back `UNVERIFIED`. Claude Code on your own machine does not have this limit.
+> **Network note:** metadata verification calls Crossref, DBLP, OpenAlex, Semantic Scholar, arXiv and OpenReview. Agents running in a sandbox with restricted network access (this can include the Claude app) will see every field come back `UNVERIFIED`. Claude Code on your own machine does not have this limit.
 
 ---
 

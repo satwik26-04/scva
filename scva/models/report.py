@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
 
+from .. import __version__
 from .paper import ClaimSupport, ClaimSupportLabel
 
 
@@ -87,6 +88,17 @@ class ConfidenceScore:
         return "LOW"
 
 
+_WORST_FIRST = (
+    ClaimSupportLabel.CONTRADICTS,
+    ClaimSupportLabel.DOES_NOT_SUPPORT,
+    ClaimSupportLabel.UNVERIFIED,
+    ClaimSupportLabel.BACKGROUND_ONLY,
+    ClaimSupportLabel.INDIRECT_SUPPORT,
+    ClaimSupportLabel.PARTIALLY_SUPPORTED,
+    ClaimSupportLabel.FULLY_SUPPORTED,
+)
+
+
 @dataclass
 class EntryReport:
     """Full verification report for a single BibTeX entry."""
@@ -113,6 +125,12 @@ class EntryReport:
                for cs in self.claim_supports):
             return "CLAIM_UNSUPPORTED"
         return "OK"
+
+    def claim_status(self) -> str:
+        """The weakest verdict among this entry's claims."""
+        order = list(_WORST_FIRST)
+        labels = [cs.label for cs in self.claim_supports]
+        return min(labels, key=order.index).value if labels else ""
 
     @property
     def title(self) -> str:
@@ -162,6 +180,11 @@ class IntegritySummary:
     claim_mismatch_count: int = 0
     unsupported_claims: int = 0
     contradicted_claims: int = 0
+    total_claims: int = 0
+    unverified_claims: int = 0       # no text of the cited paper could be retrieved
+    weak_claims: int = 0             # INDIRECT_SUPPORT or BACKGROUND_ONLY
+    full_text_claims: int = 0
+    abstract_only_claims: int = 0
     missing_citations: int = 0
     duplicate_references: int = 0
     unused_references: int = 0
@@ -181,7 +204,9 @@ class IntegritySummary:
         self.bibliography_quality_score = round(max(0.0, 1.0 - (bib_err_ratio * 0.4)), 2)
 
         claim_err_ratio = self.claim_mismatch_count / max(1, self.total_references)
-        self.citation_quality_score = round(max(0.0, 1.0 - (claim_err_ratio * 0.5)), 2)
+        # Unverified claims earn no credit: they must not read as "supported"
+        checked = 1.0 - self.unverified_claims / max(1, self.total_claims)
+        self.citation_quality_score = round(max(0.0, 1.0 - (claim_err_ratio * 0.5)) * checked, 2)
 
         self.publication_readiness_score = round(
             (0.5 * self.bibliography_quality_score) + (0.5 * self.citation_quality_score), 2
@@ -196,7 +221,7 @@ class FinalReport:
     missing_citations: list[str] = field(default_factory=list)
     ai_queries_pending: int = 0
     run_id: str = "RUN-001"
-    scva_version: str = "2.0.0"
+    scva_version: str = __version__
     input_tex: str = "manuscript.tex"
     input_bib: str = "references.bib"
     oracle_mode: str = ""

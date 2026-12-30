@@ -4,7 +4,7 @@ Calculates weighted confidence scores per citation entry.
 """
 from __future__ import annotations
 
-from ..models.report import ConfidenceScore, MetadataVerification, FieldStatus
+from ..models.report import ConfidenceScore, MetadataVerification
 from ..models.paper import ClaimSupport, PaperKnowledge, ClaimSupportLabel
 
 
@@ -18,8 +18,8 @@ def run_stage_15(
     if not meta.sources_returned:
         metadata_conf = 0.5
     else:
-        # Penalise only actual mismatch errors (excluding CORRECT or MISSING filled correctly)
-        mismatches = [f for f in meta.fields if f.status == FieldStatus.MISMATCH]
+        # Penalise real errors only, not fields that are correct, missing or unverifiable
+        mismatches = meta.errors()
         if not mismatches:
             metadata_conf = 0.98
         else:
